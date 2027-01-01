@@ -229,7 +229,7 @@ Aturan muat data:
 
 - Seed awal hanya dibuat jika **keempat file tidak ada**, lalu langsung disimpan (autosave).
 - Jika hanya `config.txt` yang hilang/rusak, gunakan nilai default dan file data lain tetap dimuat.
-- Baris kosong dan baris dengan jumlah field tidak sesuai dilewati. Baris `data_muzakki.txt` format lama 8 field (dengan utang, versi sebelumnya) tetap dapat dibaca dan diubah menjadi harta bersih (`kotor − utang`).
+- Baris kosong dilewati diam-diam; baris dengan jumlah field/format tidak valid **dilaporkan ke `cerr`** (nomor baris + nama file) lalu dilewati. Bila total tersalurkan melebihi total masuk (misalnya file diedit manual), muat data menampilkan peringatan eksplisit dan saldo terkait dianggap `0`.
 - Pembacaan berhenti setelah `MAKS_DATA` record.
 
 ---
@@ -244,7 +244,7 @@ Aturan muat data:
 | `muatData()`, `simpanData()`, `seedDataAwal()`, `hitungUlangBaitulMaal()` | **Azril** | Memuat/menyimpan array ke 4 file `.txt`, membuat seed (hanya jika keempat file tidak ada), dan merekonstruksi saldo BaitulMaal setelah pemuatan. |
 | `main()` | **Azril** | Alur utama dan `switch-case` menu 1–6. |
 | `hitungZakatFitrah()`, `hitungZakatMaal()`, `menuInputZakat()`, `tampilkanMuzakki()` | **Anwar** | Menu 1: submenu input & lihat Muzakki. Maal wajib saja yang dicatat dan dananya ditambahkan ke `baitulmaal.uang`; yang tidak wajib tidak dicatat. |
-| `totalFitrahUang()`, `totalMaalWajib()`, `totalMasukUang()`, `totalMasukBerasGram()`, `totalSalurUang()`, `totalSalurBerasGram()`, `tampilkanLaporan()` | **Anwar** | Menghitung akumulasi per sumber dana dan menampilkan rekap BaitulMaal + 8 asnaf (Menu 4). |
+| `jumlahkanNominalUang()`, `totalMasukUang()`, `totalMasukBerasGram()`, `totalSalurUang()`, `totalSalurBerasGram()`, `tampilkanLaporan()` | **Anwar** | Menghitung akumulasi per sumber dana (helper `jumlahkanNominalUang` berparameter jenis; kosong = semua) dan menampilkan rekap BaitulMaal + 8 asnaf + sisa kapasitas (Menu 4). |
 | `menuPengaturan()` | **Anwar** | Mengubah harga emas dan acuan fitrah di `config`; takaran beras dalam gram (Menu 5). |
 | `tampilkanMustahik()`, `tambahMustahik()`, `menuMustahik()` | **Julia** | Menambah dan menampilkan data penerima beserta asnaf & jenis bantuan (Menu 2). |
 | `sudahMenerima()` | **Julia** | Mengecek dengan `for` apakah ID mustahik sudah ada di array `distribusi`. |

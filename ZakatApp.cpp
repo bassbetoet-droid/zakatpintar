@@ -143,11 +143,9 @@ bool keAngka(const string &teksMentah, long long &hasil) {
     for (size_t i = 0; i < teks.size(); i++) {
         if (!isdigit(static_cast<unsigned char>(teks[i]))) return false;
     }
-    try {
-        hasil = stoll(teks);
-    } catch (...) {
-        return false;
-    }
+    // Aman tanpa try/catch: teks sudah terbukti semua digit dan
+    // maksimal 18 digit, sehingga selalu muat dalam long long.
+    hasil = stoll(teks);
     return true;
 }
 
@@ -231,6 +229,39 @@ string buatId(const string &prefix, int nomor) {
     return prefix + angka;
 }
 
+// Mengambil nomor dari akhir ID, misalnya "MZ007" -> 7 (0 bila tak ada digit).
+int nomorDariId(const string &id) {
+    int nomor = 0;
+    int pengali = 1;
+    for (int i = static_cast<int>(id.size()) - 1; i >= 0; i--) {
+        if (!isdigit(static_cast<unsigned char>(id[i]))) break;
+        nomor += (id[i] - '0') * pengali;
+        pengali *= 10;
+    }
+    return nomor;
+}
+
+// Nomor urut berikutnya diambil dari ID MAKSIMUM yang sudah ada di array,
+// bukan dari jumlah data, sehingga ID tidak bertabrakan walau ada celah
+// nomor (misalnya data hasil edit manual berisi MZ001 dan MZ003).
+int nomorBerikutnyaMuzakki(const DataZakat &data) {
+    int maks = 0;
+    for (int i = 0; i < data.jumlahMuzakki; i++) {
+        int nomor = nomorDariId(data.muzakki[i].id);
+        if (nomor > maks) maks = nomor;
+    }
+    return maks + 1;
+}
+
+int nomorBerikutnyaMustahik(const DataZakat &data) {
+    int maks = 0;
+    for (int i = 0; i < data.jumlahMustahik; i++) {
+        int nomor = nomorDariId(data.mustahik[i].id);
+        if (nomor > maks) maks = nomor;
+    }
+    return maks + 1;
+}
+
 // Memeriksa apakah teks termasuk nilai yang diizinkan dalam array pilihan.
 bool termasukPilihan(const string &teks, const string pilihan[], int jumlah) {
     for (int i = 0; i < jumlah; i++) {
@@ -262,29 +293,20 @@ int potongBaris(const string &baris, string field[], int maksField) {
 // BAGIAN ANWAR — Total dana per sumber (dipakai juga untuk BaitulMaal)
 // ============================================================================
 
-long long totalFitrahUang(const DataZakat &data) {
+// Satu helper menjumlahkan nominal uang berdasarkan jenis zakat;
+// jenis kosong ("") berarti menjumlahkan seluruh record.
+long long jumlahkanNominalUang(const DataZakat &data,
+                               const string &jenis) {
     long long total = 0;
     for (int i = 0; i < data.jumlahMuzakki; i++) {
-        if (data.muzakki[i].jenis == "Fitrah-Uang")
-            total += data.muzakki[i].nominalUang;
-    }
-    return total;
-}
-
-long long totalMaalWajib(const DataZakat &data) {
-    long long total = 0;
-    for (int i = 0; i < data.jumlahMuzakki; i++) {
-        if (data.muzakki[i].jenis == "Maal")
+        if (jenis.empty() || data.muzakki[i].jenis == jenis)
             total += data.muzakki[i].nominalUang;
     }
     return total;
 }
 
 long long totalMasukUang(const DataZakat &data) {
-    long long total = 0;
-    for (int i = 0; i < data.jumlahMuzakki; i++)
-        total += data.muzakki[i].nominalUang;
-    return total;
+    return jumlahkanNominalUang(data, "");
 }
 
 long long totalMasukBerasGram(const DataZakat &data) {
@@ -411,7 +433,7 @@ void muatConfig(DataZakat &data) {
     long long hargaEmas, fitrahUang, fitrahBeras;
     if (f >> hargaEmas >> fitrahUang >> fitrahBeras) {
         if (hargaEmas > 0 && hargaEmas <= MAKS_HARGA &&
-            fitrahUang > 0 && fitrahUang <= MAKS_NOMINAL &&
+            fitrahUang > 0 && fitrahUang <= MAKS_HARGA &&
             fitrahBeras > 0 && fitrahBeras <= MAKS_HARGA) {
             data.config.hargaEmasPerGram = hargaEmas;
             data.config.fitrahUangPerJiwa = fitrahUang;
@@ -438,29 +460,34 @@ void muatData(DataZakat &data) {
     const string jenisMuzakki[3] = {"Fitrah-Uang", "Fitrah-Beras", "Maal"};
     const string jenisBantuan[2] = {"Uang", "Beras"};
 
+    // Baris yang tidak valid dilaporkan secara eksplisit (tidak lagi
+    // diam-diam dilewati) agar kerusakan/edit manual file mudah diaudit.
     if (adaMuzakki) {
         ifstream f(FILE_MUZAKKI);
         string baris;
+        int nomorBaris = 0;
+        int barisDitolak = 0;
         while (f && data.jumlahMuzakki < MAKS_DATA &&
                getline(f, baris)) {
+            nomorBaris++;
             if (trimStr(baris).empty()) continue;
-            string field[8];
-            int jumlahField = potongBaris(baris, field, 8);
-            // Format lama tetap diterima: 7 field (hartaMaal = harta bersih)
-            // atau 8 field versi sebelumnya (field[6]=harta kotor,
-            // field[7]=utang lama), yang diubah menjadi harta bersih.
-            if (jumlahField != 7 && jumlahField != 8) continue;
-            long long jiwa, uang, beras, harta, utangLama = 0;
-            if (!keAngka(field[3], jiwa) || !keAngka(field[4], uang) ||
-                !keAngka(field[5], beras) || !keAngka(field[6], harta) ||
-                (jumlahField == 8 && !keAngka(field[7], utangLama)))
+            string field[7];
+            long long jiwa, uang, beras, harta;
+            bool valid =
+                potongBaris(baris, field, 8) == 7 &&
+                keAngka(field[3], jiwa) && keAngka(field[4], uang) &&
+                keAngka(field[5], beras) && keAngka(field[6], harta) &&
+                !field[0].empty() && !field[1].empty() &&
+                termasukPilihan(field[2], jenisMuzakki, 3) &&
+                jiwa <= MAKS_JIWA && uang <= MAKS_NOMINAL &&
+                beras <= MAKS_NOMINAL && harta <= MAKS_NOMINAL;
+            if (!valid) {
+                cerr << "Peringatan muatData: baris " << nomorBaris
+                     << " di " << FILE_MUZAKKI
+                     << " dilewati (format tidak valid).\n";
+                barisDitolak++;
                 continue;
-            if (field[0].empty() || field[1].empty() ||
-                !termasukPilihan(field[2], jenisMuzakki, 3) ||
-                jiwa > MAKS_JIWA || uang > MAKS_NOMINAL ||
-                beras > MAKS_NOMINAL || harta > MAKS_NOMINAL ||
-                utangLama > MAKS_NOMINAL)
-                continue;
+            }
             Muzakki &m = data.muzakki[data.jumlahMuzakki];
             m.id = field[0];
             m.nama = field[1];
@@ -468,24 +495,36 @@ void muatData(DataZakat &data) {
             m.jumlahJiwa = static_cast<int>(jiwa);
             m.nominalUang = uang;
             m.beratBerasGram = beras;
-            m.hartaMaal =
-                harta > utangLama ? harta - utangLama : 0;
+            m.hartaMaal = harta;
             data.jumlahMuzakki++;
         }
+        if (barisDitolak > 0)
+            cerr << "Peringatan muatData: " << barisDitolak
+                 << " baris di " << FILE_MUZAKKI << " tidak termuat.\n";
     }
 
     if (adaMustahik) {
         ifstream f(FILE_MUSTAHIK);
         string baris;
+        int nomorBaris = 0;
+        int barisDitolak = 0;
         while (f && data.jumlahMustahik < MAKS_DATA &&
                getline(f, baris)) {
+            nomorBaris++;
             if (trimStr(baris).empty()) continue;
             string field[4];
-            if (potongBaris(baris, field, 4) != 4) continue;
-            if (field[0].empty() || field[1].empty() ||
-                !termasukPilihan(field[2], DAFTAR_ASNAF, JUMLAH_ASNAF) ||
-                !termasukPilihan(field[3], jenisBantuan, 2))
+            bool valid =
+                potongBaris(baris, field, 5) == 4 &&
+                !field[0].empty() && !field[1].empty() &&
+                termasukPilihan(field[2], DAFTAR_ASNAF, JUMLAH_ASNAF) &&
+                termasukPilihan(field[3], jenisBantuan, 2);
+            if (!valid) {
+                cerr << "Peringatan muatData: baris " << nomorBaris
+                     << " di " << FILE_MUSTAHIK
+                     << " dilewati (format tidak valid).\n";
+                barisDitolak++;
                 continue;
+            }
             Mustahik &m = data.mustahik[data.jumlahMustahik];
             m.id = field[0];
             m.nama = field[1];
@@ -493,24 +532,36 @@ void muatData(DataZakat &data) {
             m.jenisBantuan = field[3];
             data.jumlahMustahik++;
         }
+        if (barisDitolak > 0)
+            cerr << "Peringatan muatData: " << barisDitolak
+                 << " baris di " << FILE_MUSTAHIK << " tidak termuat.\n";
     }
 
     if (adaDistribusi) {
         ifstream f(FILE_DISTRIBUSI);
         string baris;
+        int nomorBaris = 0;
+        int barisDitolak = 0;
         while (f && data.jumlahDistribusi < MAKS_DATA &&
                getline(f, baris)) {
+            nomorBaris++;
             if (trimStr(baris).empty()) continue;
             string field[6];
-            if (potongBaris(baris, field, 6) != 6) continue;
             long long uang, beras;
-            if (!keAngka(field[4], uang) || !keAngka(field[5], beras))
+            bool valid =
+                potongBaris(baris, field, 7) == 6 &&
+                keAngka(field[4], uang) && keAngka(field[5], beras) &&
+                !field[0].empty() &&
+                termasukPilihan(field[2], DAFTAR_ASNAF, JUMLAH_ASNAF) &&
+                termasukPilihan(field[3], jenisBantuan, 2) &&
+                uang <= MAKS_NOMINAL && beras <= MAKS_NOMINAL;
+            if (!valid) {
+                cerr << "Peringatan muatData: baris " << nomorBaris
+                     << " di " << FILE_DISTRIBUSI
+                     << " dilewati (format tidak valid).\n";
+                barisDitolak++;
                 continue;
-            if (field[0].empty() ||
-                !termasukPilihan(field[2], DAFTAR_ASNAF, JUMLAH_ASNAF) ||
-                !termasukPilihan(field[3], jenisBantuan, 2) ||
-                uang > MAKS_NOMINAL || beras > MAKS_NOMINAL)
-                continue;
+            }
             HasilDistribusi &h = data.distribusi[data.jumlahDistribusi];
             h.idMustahik = field[0];
             h.nama = field[1];
@@ -520,7 +571,21 @@ void muatData(DataZakat &data) {
             h.diterimaBerasGram = beras;
             data.jumlahDistribusi++;
         }
+        if (barisDitolak > 0)
+            cerr << "Peringatan muatData: " << barisDitolak
+                 << " baris di " << FILE_DISTRIBUSI << " tidak termuat.\n";
     }
+
+    // Anomali data (misalnya file diedit manual): total tersalurkan
+    // melebihi total masuk diperingatkan secara eksplisit, bukan hanya
+    // di-clamp menjadi 0 oleh hitungUlangBaitulMaal().
+    if (totalSalurUang(data) > totalMasukUang(data))
+        cerr << "Peringatan muatData: total tersalurkan uang melebihi "
+                "total uang masuk; saldo BaitulMaal uang dianggap Rp0.\n";
+    if (totalSalurBerasGram(data) > totalMasukBerasGram(data))
+        cerr << "Peringatan muatData: total tersalurkan beras melebihi "
+                "total beras masuk; saldo BaitulMaal beras dianggap "
+                "0 gram.\n";
 
     hitungUlangBaitulMaal(data);
 }
@@ -581,7 +646,7 @@ bool hitungZakatFitrah(DataZakat &data, const string &nama, int jenisPilih) {
     }
 
     Muzakki &m = data.muzakki[data.jumlahMuzakki];
-    m.id = buatId("MZ", data.jumlahMuzakki + 1);
+    m.id = buatId("MZ", nomorBerikutnyaMuzakki(data));
     m.nama = nama;
     m.jenis = jenis;
     m.jumlahJiwa = static_cast<int>(jiwa);
@@ -602,6 +667,17 @@ bool hitungZakatFitrah(DataZakat &data, const string &nama, int jenisPilih) {
     return true;
 }
 
+// Kalkulasi murni (tanpa I/O): nisab maal dari harga emas per gram.
+long long hitungNisab(const Config &config) {
+    return NISAB_EMAS_GRAM * config.hargaEmasPerGram;
+}
+
+// Kalkulasi murni (tanpa I/O): nominal zakat maal = 2,5% dari harta
+// bersih. Aman dari overflow karena harta bersih <= MAKS_NOMINAL.
+long long hitungNominalZakatMaal(long long hartaBersih) {
+    return (hartaBersih * 25LL) / 1000LL;
+}
+
 // Memeriksa syarat zakat maal. Hanya maal yang wajib yang dicatat dan
 // dananya dimasukkan ke BaitulMaal; yang tidak wajib tidak dicatat sama
 // sekali. Mengembalikan true jika record berhasil dibuat.
@@ -618,7 +694,7 @@ bool hitungZakatMaal(DataZakat &data, const string &nama) {
         "(Rp): ");
     bool sudahHaul = bacaYaTidak("Sudah mencapai haul (1 tahun)?");
 
-    long long nisab = NISAB_EMAS_GRAM * data.config.hargaEmasPerGram;
+    long long nisab = hitungNisab(data.config);
     cout << "Nisab saat ini: " << rupiah(nisab) << " (85 gram emas x "
          << rupiah(data.config.hargaEmasPerGram) << ").\n";
 
@@ -633,12 +709,10 @@ bool hitungZakatMaal(DataZakat &data, const string &nama) {
         return false;
     }
 
-    // bersih <= MAKS_NOMINAL sudah divalidasi bacaNominal, sehingga
-    // bersih * 25 tidak melampaui batas long long.
-    long long zakat = (bersih * 25LL) / 1000LL;
+    long long zakat = hitungNominalZakatMaal(bersih);
 
     Muzakki &m = data.muzakki[data.jumlahMuzakki];
-    m.id = buatId("MZ", data.jumlahMuzakki + 1);
+    m.id = buatId("MZ", nomorBerikutnyaMuzakki(data));
     m.nama = nama;
     m.jenis = "Maal";
     m.jumlahJiwa = 0;
@@ -696,8 +770,8 @@ void menuInputZakat(DataZakat &data) {
 
 // Menu 4: laporan rekapitulasi sumber dana, BaitulMaal, dan per asnaf.
 void tampilkanLaporan(const DataZakat &data) {
-    long long fitrahUang = totalFitrahUang(data);
-    long long maalWajib = totalMaalWajib(data);
+    long long fitrahUang = jumlahkanNominalUang(data, "Fitrah-Uang");
+    long long maalWajib = jumlahkanNominalUang(data, "Maal");
     long long totalUang = totalMasukUang(data);
     long long totalBeras = totalMasukBerasGram(data);
     long long salurUang = totalSalurUang(data);
@@ -718,7 +792,11 @@ void tampilkanLaporan(const DataZakat &data) {
          << formatRibuan(data.baitulmaal.berasGram) << " gram\n"
          << "Jumlah muzakki tercatat  : " << data.jumlahMuzakki << "\n"
          << "Jumlah mustahik terdaftar: " << data.jumlahMustahik << "\n"
-         << "Jumlah penerima salur    : " << data.jumlahDistribusi << "\n";
+         << "Jumlah penerima salur    : " << data.jumlahDistribusi << "\n"
+         << "Sisa kapasitas (dari " << MAKS_DATA << " slot): muzakki "
+         << (MAKS_DATA - data.jumlahMuzakki) << ", mustahik "
+         << (MAKS_DATA - data.jumlahMustahik) << ", distribusi "
+         << (MAKS_DATA - data.jumlahDistribusi) << " slot\n";
 
     cout << "\nRekap per asnaf (penerima yang sudah menerima):\n";
     for (int a = 0; a < JUMLAH_ASNAF; a++) {
@@ -764,26 +842,24 @@ void menuPengaturan(DataZakat &data) {
         long long pilih = bacaAngka("Pilih: ", 0, 3);
         if (pilih == 0) return;
 
-        long long lama = 0;
-        long long *tujuan = nullptr;
+        // Seluruh acuan config memakai batas yang sama (1..MAKS_HARGA);
+        // rollback memakai salinan Config, bukan pointer mentah.
+        Config cadangan = data.config;
         if (pilih == 1) {
-            lama = data.config.hargaEmasPerGram;
-            tujuan = &data.config.hargaEmasPerGram;
-            *tujuan = bacaAngka("Harga emas baru per gram (Rp): ",
-                                1, MAKS_HARGA);
+            data.config.hargaEmasPerGram =
+                bacaAngka("Harga emas baru per gram (Rp): ",
+                          1, MAKS_HARGA);
         } else if (pilih == 2) {
-            lama = data.config.fitrahUangPerJiwa;
-            tujuan = &data.config.fitrahUangPerJiwa;
-            *tujuan = bacaAngka("Fitrah uang baru per jiwa (Rp): ",
-                                1, MAKS_NOMINAL);
+            data.config.fitrahUangPerJiwa =
+                bacaAngka("Fitrah uang baru per jiwa (Rp): ",
+                          1, MAKS_HARGA);
         } else {
-            lama = data.config.fitrahBerasGramPerJiwa;
-            tujuan = &data.config.fitrahBerasGramPerJiwa;
-            *tujuan = bacaAngka("Fitrah beras baru per jiwa (gram): ",
-                                1, MAKS_HARGA);
+            data.config.fitrahBerasGramPerJiwa =
+                bacaAngka("Fitrah beras baru per jiwa (gram): ",
+                          1, MAKS_HARGA);
         }
         if (!simpanData(data)) {
-            *tujuan = lama;
+            data.config = cadangan;
             cout << "PERINGATAN: gagal menyimpan config, perubahan "
                     "dibatalkan.\n";
         } else {
@@ -832,7 +908,7 @@ bool tambahMustahik(DataZakat &data) {
     long long jenis = bacaAngka("Pilih jenis bantuan: ", 1, 2);
 
     Mustahik &m = data.mustahik[data.jumlahMustahik];
-    m.id = buatId("MS", data.jumlahMustahik + 1);
+    m.id = buatId("MS", nomorBerikutnyaMustahik(data));
     m.nama = nama;
     m.asnaf = DAFTAR_ASNAF[asnaf - 1];
     m.jenisBantuan = (jenis == 1) ? "Uang" : "Beras";
@@ -940,8 +1016,10 @@ void distribusiZakat(DataZakat &data) {
             continue;
         }
         if (data.jumlahDistribusi + jumlahPenerimaSiapSalur > MAKS_DATA) {
-            cout << "Kapasitas data distribusi tidak cukup untuk "
-                    "seluruh penerima. Distribusi dibatalkan.\n";
+            cout << "Kapasitas data distribusi tidak cukup: dibutuhkan "
+                 << jumlahPenerimaSiapSalur << " slot, sisa slot "
+                 << (MAKS_DATA - data.jumlahDistribusi) << " dari "
+                 << MAKS_DATA << " slot. Distribusi dibatalkan.\n";
             continue;
         }
 
@@ -1014,6 +1092,9 @@ int main() {
              << "5. Pengaturan Acuan Harga\n"
              << "6. Keluar\n";
         long long pilih = bacaAngka("Pilih menu: ", 1, 6);
+        // Saat EOF, bacaAngka mengembalikan nilai minimum (1); jangan
+        // sampai nilai itu memicu satu iterasi switch tambahan.
+        if (cin.eof()) break;
 
         switch (pilih) {
             case 1: menuInputZakat(data); break;

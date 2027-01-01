@@ -12,8 +12,8 @@ Diagram dibagi menjadi tiga bagian: **flowchart utama** (startup, pemuatan data,
 flowchart TD
     A([MULAI]) --> B{Keempat file data<br/>belum ada?}
     B -->|Ya| C["seedDataAwal()<br/>buat data contoh awal"]
-    C --> S1[("simpanData()<br/>autosave 4 file")]
-    B -->|Tidak| D["muatData()<br/>muat config + data<br/>baris kosong/rusak dilewati<br/>maks. 100 record per array"]
+    C --> S1[("simpanData()<br/>autosave 4 file .txt")]
+    B -->|Tidak| D["muatData()<br/>muat config + data<br/>baris kosong dilewati, baris rusak dilaporkan (cerr)<br/>maks. 100 record per array<br/>peringatan bila salur > masuk"]
     D --> E["hitungUlangBaitulMaal()<br/>saldo = total masuk − tersalurkan"]
     S1 --> E
     E --> F[/Tampilkan Menu Utama 1–6/]

@@ -118,7 +118,7 @@ Catatan:
 
 - **Seed** hanya dibuat jika **keempat** file tidak ada. Jika hanya `config.txt` yang hilang/rusak, config kembali ke default dan file data lain tetap dimuat.
 - Baris kosong atau rusak dilewati; pembacaan berhenti pada kapasitas maksimum **100 record** per array.
-- File `data_muzakki.txt` format lama 8 field (versi sebelumnya, berisi utang) tetap dapat dibaca dan diubah menjadi harta bersih (`kotor − utang`), lalu ditulis ulang menjadi 7 field pada autosave berikutnya.
+- Baris file data yang rusak/formatnya tidak valid dilaporkan sebagai peringatan saat program dimuat (nama file + nomor baris), bukan dilewati diam-diam. Bila total tersalurkan melebihi total masuk (misalnya setelah edit manual), program juga memberi peringatan eksplisit dan saldo terkait dianggap `0`.
 - Nominal uang dan beras memakai `long long` (Rupiah dan gram) agar tidak ada selisih pecahan; input berangka sangat panjang ditolak sebelum konversi untuk mencegah *overflow*.
 
 ---
@@ -156,4 +156,5 @@ zakatpintar/
 - Distribusi paket tetap berfungsi: sesi uang memberi Rp500.000 per penerima dan sesi beras 2.500 gram per penerima, sisa saldo tetap di BaitulMaal, penerima tidak tercatat dua kali, distribusi kedua hanya untuk mustahik baru.
 - Kasus saldo kurang (uang maupun beras) menampilkan nominal kekurangan dan membatalkan distribusi tanpa mengubah saldo; pengaman kapasitas penuh juga membatalkan distribusi.
 - Input huruf, `12abc`, dan karakter `|` pada nama ditolak dengan rapi.
-- Data tetap utuh setelah program ditutup dan dibuka kembali (autosave), termasuk file lama format 7 field.
+- Data tetap utuh setelah program ditutup dan dibuka kembali (autosave); ID baru tidak bertabrakan walau file data memiliki celah nomor ID (nomor berikutnya diambil dari ID maksimum yang ada).
+- Baris rusak pada file data dilaporkan saat dimuat; anomali total salur melebihi total masuk diperingatkan secara eksplisit.
