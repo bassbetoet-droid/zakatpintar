@@ -67,11 +67,10 @@ Aturan `Input Zakat`:
 
 - **Fitrah-Uang:** `uang = jumlahJiwa × fitrahUangPerJiwa`.
 - **Fitrah-Beras:** `berasGram = jumlahJiwa × fitrahBerasGramPerJiwa` (default 2500 gram per jiwa).
-- **Maal:** input total harta yang wajib dizakati, utang/kewajiban jatuh tempo, dan status haul, lalu:
-  - `hartaBersih = max(0, hartaKotor - utang)`
+- **Maal:** nilai yang diinput pengguna **diasumsikan sudah berupa harta bersih** (setelah dikurangi kebutuhan dan utang di luar program), sehingga sistem langsung membandingkannya dengan nisab, lalu:
   - `nisab = 85 × hargaEmasPerGram`
-  - wajib hanya jika `hartaBersih >= nisab` **dan** sudah haul
-  - jika wajib: `zakat = (hartaBersih × 25) / 1000`, dicatat sebagai record `Maal` (harta kotor dan utang ikut disimpan untuk audit), dan nominal zakat ditambahkan ke `baitulmaal.uang`
+  - wajib hanya jika `hartaBersih >= nisab` **dan** sudah haul (1 tahun)
+  - jika wajib: `zakat = (hartaBersih × 25) / 1000`, dicatat sebagai record `Maal`, dan nominal zakat ditambahkan ke `baitulmaal.uang`
   - jika tidak wajib: tampilkan alasan, **tidak dicatat sama sekali**, saldo BaitulMaal tidak berubah
 - Perubahan config (Menu 5) hanya memengaruhi pemeriksaan Maal berikutnya; record lama tidak dihitung ulang.
 
@@ -173,8 +172,7 @@ struct Muzakki {
     int jumlahJiwa;            // 0 untuk Zakat Maal
     long long nominalUang;     // Rp yang masuk BaitulMaal (0 untuk fitrah beras)
     long long beratBerasGram;  // gram (0 selain fitrah beras)
-    long long hartaMaal;       // harta kotor khusus Maal, 0 selain Maal
-    long long utang;           // utang jatuh tempo dikurangkan (khusus Maal)
+    long long hartaMaal;       // harta BERSIH khusus Maal (input diasumsikan sudah bersih), 0 selain Maal
 };
 
 // Menyimpan data penerima zakat (Menu 2)
@@ -222,7 +220,7 @@ baitulmaal.berasGram = totalMasukBerasGram(data) - totalSalurBerasGram(data);
 
 | File | Format per baris |
 | :--- | :--- |
-| `data_muzakki.txt` | `id\|nama\|jenis\|jumlahJiwa\|nominalUang\|beratBerasGram\|hartaMaal\|utang` |
+| `data_muzakki.txt` | `id\|nama\|jenis\|jumlahJiwa\|nominalUang\|beratBerasGram\|hartaMaal` |
 | `data_mustahik.txt` | `id\|nama\|asnaf\|jenisBantuan` |
 | `data_distribusi.txt` | `idMustahik\|nama\|asnaf\|jenisBantuan\|diterimaUang\|diterimaBerasGram` |
 | `config.txt` | tiga angka `long long` dipisahkan spasi (harga emas, fitrah uang, fitrah beras gram) |
@@ -231,7 +229,7 @@ Aturan muat data:
 
 - Seed awal hanya dibuat jika **keempat file tidak ada**, lalu langsung disimpan (autosave).
 - Jika hanya `config.txt` yang hilang/rusak, gunakan nilai default dan file data lain tetap dimuat.
-- Baris kosong dan baris dengan jumlah field tidak sesuai dilewati. Baris `data_muzakki.txt` format lama (7 field, tanpa utang) tetap dapat dibaca dengan utang dianggap `0`.
+- Baris kosong dan baris dengan jumlah field tidak sesuai dilewati. Baris `data_muzakki.txt` format lama 8 field (dengan utang, versi sebelumnya) tetap dapat dibaca dan diubah menjadi harta bersih (`kotor − utang`).
 - Pembacaan berhenti setelah `MAKS_DATA` record.
 
 ---
@@ -294,7 +292,7 @@ Tahapan integrasi: Azril membuat skeleton satu file yang sudah dapat dikompilasi
 - [ ] Hapus semua file `.txt` → jalankan program → seed awal terbuat dan langsung tersimpan.
 - [ ] Input Maal di bawah nisab dan di atas nisab tetapi belum haul → tampil tidak wajib, **jumlah record dan saldo BaitulMaal tidak berubah**.
 - [ ] Input Maal tepat di nisab (harta bersih) + sudah haul → wajib, tercatat, zakat `(hartaBersih × 25) / 1000` masuk BaitulMaal.
-- [ ] Input Maal dengan utang: harta kotor Rp110.000.000 dikurangi utang Rp10.000.000 → harta bersih Rp100.000.000, zakat Rp2.500.000; dan kasus harta bersih jatuh di bawah nisab setelah dikurangi utang → tidak dicatat.
+- [ ] Input Maal berupa harta bersih Rp100.000.000 (diasumsikan utang/kebutuhan sudah dikurangi di luar program) dengan nisab terpenuhi + haul → zakat Rp2.500.000 tercatat; dan input harta bersih di bawah nisab → tidak dicatat.
 - [ ] Input fitrah uang dan fitrah beras → total per sumber benar; beras tampil hanya dalam gram (mis. `2.500 gram`).
 - [ ] Ubah harga emas di Menu 5 → record Maal lama tidak berubah nominal/statusnya.
 - [ ] Tambah mustahik penerima **Uang** dan **Beras** dari asnaf berbeda.

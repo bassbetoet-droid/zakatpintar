@@ -67,8 +67,8 @@ struct Muzakki {
     int jumlahJiwa;            // 0 untuk Zakat Maal
     long long nominalUang;     // Rp yang masuk BaitulMaal (0 utk fitrah beras)
     long long beratBerasGram;  // gram (0 selain fitrah beras)
-    long long hartaMaal;       // harta kotor khusus Maal, 0 selain Maal
-    long long utang;           // utang jatuh tempo dikurangkan (khusus Maal)
+    long long hartaMaal;  // harta BERSIH khusus Maal (input diasumsikan
+                          // sudah dikurangi utang/kebutuhan), 0 selain Maal
 };
 
 // Menyimpan data penerima zakat (Menu 2)
@@ -329,7 +329,7 @@ bool simpanData(const DataZakat &data) {
         const Muzakki &m = data.muzakki[i];
         fm << m.id << '|' << m.nama << '|' << m.jenis << '|' << m.jumlahJiwa
            << '|' << m.nominalUang << '|' << m.beratBerasGram << '|'
-           << m.hartaMaal << '|' << m.utang << '\n';
+           << m.hartaMaal << '\n';
     }
     fm.close();
     if (!fm) return false;
@@ -383,11 +383,11 @@ void seedDataAwal(DataZakat &data) {
     data.config = {2500000LL, 50000LL, 2500LL};
 
     data.muzakki[0] = {"MZ001", "Budi Santoso", "Fitrah-Uang",
-                       4, 200000LL, 0LL, 0LL, 0LL};
+                       4, 200000LL, 0LL, 0LL};
     data.muzakki[1] = {"MZ002", "Siti Aminah", "Fitrah-Beras",
-                       3, 0LL, 7500LL, 0LL, 0LL};
+                       3, 0LL, 7500LL, 0LL};
     data.muzakki[2] = {"MZ003", "Ahmad Hidayat", "Maal",
-                       0, 2500000LL, 0LL, 100000000LL, 0LL};
+                       0, 2500000LL, 0LL, 100000000LL};
     data.jumlahMuzakki = 3;
 
     data.mustahik[0] = {"MS001", "Pasangan Karso", "Fakir", "Uang"};
@@ -446,18 +446,20 @@ void muatData(DataZakat &data) {
             if (trimStr(baris).empty()) continue;
             string field[8];
             int jumlahField = potongBaris(baris, field, 8);
-            // Format lama berisi 7 field (utang dianggap 0) tetap diterima.
+            // Format lama tetap diterima: 7 field (hartaMaal = harta bersih)
+            // atau 8 field versi sebelumnya (field[6]=harta kotor,
+            // field[7]=utang lama), yang diubah menjadi harta bersih.
             if (jumlahField != 7 && jumlahField != 8) continue;
-            long long jiwa, uang, beras, harta, utang = 0;
+            long long jiwa, uang, beras, harta, utangLama = 0;
             if (!keAngka(field[3], jiwa) || !keAngka(field[4], uang) ||
                 !keAngka(field[5], beras) || !keAngka(field[6], harta) ||
-                (jumlahField == 8 && !keAngka(field[7], utang)))
+                (jumlahField == 8 && !keAngka(field[7], utangLama)))
                 continue;
             if (field[0].empty() || field[1].empty() ||
                 !termasukPilihan(field[2], jenisMuzakki, 3) ||
                 jiwa > MAKS_JIWA || uang > MAKS_NOMINAL ||
                 beras > MAKS_NOMINAL || harta > MAKS_NOMINAL ||
-                utang > MAKS_NOMINAL)
+                utangLama > MAKS_NOMINAL)
                 continue;
             Muzakki &m = data.muzakki[data.jumlahMuzakki];
             m.id = field[0];
@@ -466,8 +468,8 @@ void muatData(DataZakat &data) {
             m.jumlahJiwa = static_cast<int>(jiwa);
             m.nominalUang = uang;
             m.beratBerasGram = beras;
-            m.hartaMaal = harta;
-            m.utang = utang;
+            m.hartaMaal =
+                harta > utangLama ? harta - utangLama : 0;
             data.jumlahMuzakki++;
         }
     }
@@ -543,16 +545,8 @@ void tampilkanMuzakki(const DataZakat &data) {
             cout << " | " << formatRibuan(m.beratBerasGram) << " gram";
         else
             cout << " | " << rupiah(m.nominalUang);
-        if (m.jenis == "Maal") {
-            long long bersih =
-                m.hartaMaal > m.utang ? m.hartaMaal - m.utang : 0;
-            if (m.utang > 0)
-                cout << " (kotor " << rupiah(m.hartaMaal) << ", utang "
-                     << rupiah(m.utang) << ", bersih " << rupiah(bersih)
-                     << ")";
-            else
-                cout << " (dari harta " << rupiah(m.hartaMaal) << ")";
-        }
+        if (m.jenis == "Maal")
+            cout << " (dari harta bersih " << rupiah(m.hartaMaal) << ")";
         cout << "\n";
     }
 }
@@ -594,7 +588,6 @@ bool hitungZakatFitrah(DataZakat &data, const string &nama, int jenisPilih) {
     m.nominalUang = nominalUang;
     m.beratBerasGram = berasGram;
     m.hartaMaal = 0;
-    m.utang = 0;
     data.jumlahMuzakki++;
 
     data.baitulmaal.uang += nominalUang;
@@ -617,19 +610,16 @@ bool hitungZakatMaal(DataZakat &data, const string &nama) {
         cout << "Kapasitas data muzakki penuh (" << MAKS_DATA << ").\n";
         return false;
     }
-    long long harta = bacaNominal(
-        "Total harta yang wajib dizakati (Rp): ");
-    long long utang = bacaNominal(
-        "Utang/kewajiban jatuh tempo yang dikurangkan (Rp): ");
+    // Asumsi: nilai yang diinput pengguna sudah berupa harta bersih
+    // (utang dan kebutuhan pokok diasumsikan sudah dikurangi di luar
+    // program), sehingga langsung dibandingkan dengan nisab.
+    long long bersih = bacaNominal(
+        "Harta bersih yang dimiliki (sudah dikurangi utang/kebutuhan) "
+        "(Rp): ");
     bool sudahHaul = bacaYaTidak("Sudah mencapai haul (1 tahun)?");
 
-    // Harta bersih = harta kotor dikurangi utang; tidak pernah negatif.
-    long long bersih = harta > utang ? harta - utang : 0;
-
     long long nisab = NISAB_EMAS_GRAM * data.config.hargaEmasPerGram;
-    cout << "Harta bersih: " << rupiah(harta) << " - " << rupiah(utang)
-         << " = " << rupiah(bersih) << ".\n"
-         << "Nisab saat ini: " << rupiah(nisab) << " (85 gram emas x "
+    cout << "Nisab saat ini: " << rupiah(nisab) << " (85 gram emas x "
          << rupiah(data.config.hargaEmasPerGram) << ").\n";
 
     if (bersih < nisab) {
@@ -654,8 +644,7 @@ bool hitungZakatMaal(DataZakat &data, const string &nama) {
     m.jumlahJiwa = 0;
     m.nominalUang = zakat;
     m.beratBerasGram = 0;
-    m.hartaMaal = harta;
-    m.utang = utang;
+    m.hartaMaal = bersih;
     data.jumlahMuzakki++;
 
     data.baitulmaal.uang += zakat;

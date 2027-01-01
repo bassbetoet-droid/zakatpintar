@@ -54,15 +54,14 @@ flowchart TD
     H --> I["Tambah ke BaitulMaal<br/>uang / berasGram sesuai jenis"]
     I --> J[(simpanData — autosave)] --> B
 
-    E -->|3| K[/Input harta kotor wajib zakat/]
-    K --> L2[/Input utang / kewajiban jatuh tempo/]
-    L2 --> M[/Sudah mencapai haul? ya/tidak/]
-    M --> N["hartaBersih = max(0, hartaKotor − utang)<br/>nisab = 85 × hargaEmasPerGram"]
+    E -->|3| K[/Input harta bersih<br/>asumsi: utang & kebutuhan sudah<br/>dikurangi di luar program/]
+    K --> M[/Sudah mencapai haul? ya/tidak/]
+    M --> N["nisab = 85 × hargaEmasPerGram<br/>nilai input langsung dibandingkan"]
     N --> O{hartaBersih ≥ nisab?}
     O -->|Tidak| O1["Pesan: harta bersih di bawah nisab<br/>BELUM WAJIB — data TIDAK dicatat"] --> B
     O -->|Ya| P{Sudah haul?}
     P -->|Tidak| P1["Pesan: belum haul<br/>BELUM WAJIB — data TIDAK dicatat"] --> B
-    P -->|Ya| Q["zakat = (hartaBersih × 25) / 1000<br/>Buat record Maal (kotor & utang disimpan)"]
+    P -->|Ya| Q["zakat = (hartaBersih × 25) / 1000<br/>Buat record Maal (harta bersih disimpan)"]
     Q --> R["baitulmaal.uang += zakat"] --> J
 ```
 
