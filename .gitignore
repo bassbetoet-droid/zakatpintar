@@ -1,0 +1,9 @@
+# Binary hasil compile
+*.exe
+ZakatApp
+
+# File data runtime (dibuat otomatis saat program pertama kali dijalankan)
+config.txt
+data_muzakki.txt
+data_mustahik.txt
+data_distribusi.txt
